@@ -1677,8 +1677,19 @@ if(CLIENT) then
 	local NoColor  = {r=25, g=100, b=40, a=255}
 	local CurColor = {r=25, g=100, b=40, a=255}
 	local CWhite   = Color(255,255,255,255)
+	local CDim     = Color(230,230,230,180)
 	surface.CreateFont ("AD2Font", {font="Arial", size=40, weight=1000}) ---Remember to use gm_clearfonts
 	surface.CreateFont ("AD2TitleFont", {font="Arial", size=24, weight=1000})
+
+	local function TruncateName(name, maxw)
+		surface.SetFont("AD2TitleFont")
+		if(surface.GetTextSize(name)<=maxw) then return name end
+		while(#name>4) do
+			name = string.sub(name, 1, -2)
+			if(surface.GetTextSize(name.."...")<=maxw) then break end
+		end
+		return name.."..."
+	end
 
 	function TOOL:DrawToolScreen()
 		if(not AdvDupe2) then return true end
@@ -1686,6 +1697,7 @@ if(CLIENT) then
 		local text = "Ready"
 		local state, co = false
 		local ply = LocalPlayer()
+		local transfer = AdvDupe2.TransferState
 
 		if(AdvDupe2.Preview) then
 			text = "Preview"
@@ -1693,6 +1705,9 @@ if(CLIENT) then
 		if(AdvDupe2.ProgressBar.Text) then
 			state = true
 			text = AdvDupe2.ProgressBar.Text
+		end
+		if(transfer) then
+			state = true
 		end
 
 		cam.Start2D()
@@ -1715,12 +1730,41 @@ if(CLIENT) then
 
 			surface.SetTextColor( 255, 255, 255, 255 )
 
-			draw.SimpleText("Advanced Duplicator 2", "AD2TitleFont", 128, 50, CWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+		draw.SimpleText("Advanced Duplicator 2", "AD2TitleFont", 128, 50, CWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+		if(transfer) then
+			local arrow = "^"
+			if(transfer.Type=="Downloading") then arrow = "v" end
+			draw.SimpleText(arrow.." "..(transfer.Type or "Transferring"), "AD2Font", 128, 105, CWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+
+			local infoy = 140
+			if(transfer.Name and transfer.Name~="") then
+				draw.SimpleText(TruncateName(transfer.Name, 200), "AD2TitleFont", 128, infoy, CDim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+				infoy = infoy+24
+			end
+
+			local elapsed = math.max(0, CurTime()-(transfer.StartTime or CurTime()))
+			local timestr
+			if(elapsed<60) then
+				timestr = math.floor(elapsed).."s"
+			else
+				timestr = string.format("%d:%02d", math.floor(elapsed/60), math.floor(elapsed%60))
+			end
+			draw.SimpleText(timestr, "AD2TitleFont", 128, infoy, CWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+
+			draw.RoundedBox( 6, 32, 178, 192, 28, Color( 255, 255, 255, 150 ) )
+			local slide = math.abs(((CurTime()*0.8)%2)-1)
+			draw.RoundedBox( 6, 34+128*slide, 180, 60, 24, Color( 0, 255, 0, 255 ) )
+
+			if(elapsed>30) then
+				draw.SimpleText("large file, please wait...", "AD2TitleFont", 128, 226, CDim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+			end
+		else
 			draw.SimpleText(text, "AD2Font", 128, 128, CWhite, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-			if(state) then
-				draw.RoundedBox( 6, 32, 178, 192, 28, Color( 255, 255, 255, 150 ) )
-				draw.RoundedBox( 6, 34, 180, 188*(AdvDupe2.ProgressBar.Percent / 100), 24, Color( 0, 255, 0, 255 ) )
-			elseif(ply:KeyDown(IN_USE)) then
+		end
+		if(not transfer and state) then
+			draw.RoundedBox( 6, 32, 178, 192, 28, Color( 255, 255, 255, 150 ) )
+			draw.RoundedBox( 6, 34, 180, 188*(AdvDupe2.ProgressBar.Percent / 100), 24, Color( 0, 255, 0, 255 ) )
+		elseif(ply:KeyDown(IN_USE)) then
 				local font, align = "AD2TitleFont", TEXT_ALIGN_BOTTOM
 				draw.SimpleText("H: "..ply:GetInfo("advdupe2_offset_z")    , font, 20,  210, CWhite, TEXT_ALIGN_LEFT , align)
 				draw.SimpleText("P: "..ply:GetInfo("advdupe2_offset_pitch"), font, 236, 210, CWhite, TEXT_ALIGN_RIGHT, align)

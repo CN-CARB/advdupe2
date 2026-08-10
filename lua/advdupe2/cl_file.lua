@@ -65,40 +65,53 @@ function AdvDupe2.ReceiveFile(data, autoSave)
 	end
 end
 
-net.Receive("AdvDupe2_ReceiveFile", function()
-	local autoSave = net.ReadBool()
-	net.ReadStream(nil, function(data)
-		AdvDupe2.ReceiveFile(data, autoSave)
+hook.Add("ExpressLoaded", "AdvDupe2_ExpressReceivers", function()
+	express.Receive("advdupe2_download", function(download)
+		AdvDupe2.TransferState = {Type = "Downloading", Name = "", StartTime = CurTime()}
+		AdvDupe2.ReceiveFile(download[1], download[2])
+		AdvDupe2.TransferState = nil
 	end)
 end)
 
 AdvDupe2.Uploading = false
-AdvDupe2.UploadAttempts = 0
+AdvDupe2.TransferState = nil
 function AdvDupe2.ClearFileUpload()
 	AdvDupe2.Uploading = false
-	AdvDupe2.UploadAttempts = 0
+	AdvDupe2.TransferState = nil
 	AdvDupe2.RemoveProgressBar()
 end
 
 function AdvDupe2.SendFile(name, data)
-	net.Start("AdvDupe2_ReceiveFile")
-	net.WriteString(name)
-	AdvDupe2.Uploading = net.WriteStream(data, AdvDupe2.ClearFileUpload)
-	net.SendToServer()
+	if(not express)then
+		AdvDupe2.Notify("gm_express is not installed, cannot upload file!", NOTIFY_ERROR, 5)
+		return
+	end
+	if(#data > AdvDupe2.MaxDupeSize)then
+		AdvDupe2.Notify("Duplicator filesize is too big! (max " .. math.floor(AdvDupe2.MaxDupeSize / 1024 / 1024) .. " MB)", NOTIFY_ERROR, 5)
+		return
+	end
+
+	AdvDupe2.Uploading = true
+	AdvDupe2.TransferState = {Type = "Uploading", Name = name, StartTime = CurTime()}
+
+	local ok, err = pcall(express.Send, "advdupe2_upload", {name, data}, AdvDupe2.ClearFileUpload)
+	if(not ok)then
+		AdvDupe2.ClearFileUpload()
+		AdvDupe2.Notify("Upload failed: " .. tostring(err), NOTIFY_ERROR, 5)
+	end
 end
 
-local MAX_UPLOAD_ATTEMPTS = 3
+hook.Add("Think", "AdvDupe2_TransferFailsafe", function()
+	if(AdvDupe2.Uploading and AdvDupe2.TransferState and CurTime() - AdvDupe2.TransferState.StartTime > 30)then
+		AdvDupe2.ClearFileUpload()
+		AdvDupe2.Notify("Upload timed out or failed. State reset.", NOTIFY_ERROR, 5)
+	end
+end)
+
 function AdvDupe2.UploadFile(ReadPath, ReadArea)
 	if AdvDupe2.Uploading then
-		AdvDupe2.UploadAttempts = AdvDupe2.UploadAttempts + 1
-		if AdvDupe2.UploadAttempts < MAX_UPLOAD_ATTEMPTS then
-			local remaining = MAX_UPLOAD_ATTEMPTS - AdvDupe2.UploadAttempts
-			AdvDupe2.Notify("Already opening file, retry " .. remaining .. "x to force restart", NOTIFY_ERROR)
-			return
-		end
-		AdvDupe2.Notify("Restarting file opening...", NOTIFY_ERROR)
-		AdvDupe2.Uploading:Remove() -- kill upload netstream
-		AdvDupe2.ClearFileUpload()
+		AdvDupe2.Notify("Already uploading a file, please wait...", NOTIFY_ERROR)
+		return
 	end
 	if(ReadArea==0)then
 		ReadPath = AdvDupe2.DataFolder.."/"..ReadPath..".txt"

@@ -41,17 +41,34 @@ function AdvDupe2.SendToClient(ply, data, autosave)
 		AdvDupe2.Notify(ply,"Copied duplicator filesize is too big!",NOTIFY_ERROR)
 		return
 	end
+	if(not express)then
+		AdvDupe2.Notify(ply,"gm_express is not installed, cannot send file!",NOTIFY_ERROR)
+		return
+	end
 
 	ply.AdvDupe2.Downloading = true
+	ply.AdvDupe2.DownloadStart = CurTime()
 	AdvDupe2.InitProgressBar(ply,"Saving:")
 
-	net.Start("AdvDupe2_ReceiveFile")
-	net.WriteBool(autosave)
-	net.WriteStream(data, function()
+	local ok, err = pcall(express.Send, "advdupe2_download", {data, autosave}, ply, function()
 		ply.AdvDupe2.Downloading = false
+		ply.AdvDupe2.DownloadStart = nil
 	end)
-	net.Send(ply)
+	if(not ok)then
+		ply.AdvDupe2.Downloading = false
+		ply.AdvDupe2.DownloadStart = nil
+		AdvDupe2.Notify(ply, "Send failed: " .. tostring(err), NOTIFY_ERROR, 5)
+	end
 end
+
+hook.Add("Think", "AdvDupe2_DownloadFailsafe", function()
+	for _, ply in ipairs(player.GetAll()) do
+		if(ply.AdvDupe2 and ply.AdvDupe2.Downloading and ply.AdvDupe2.DownloadStart and CurTime() - ply.AdvDupe2.DownloadStart > 240)then
+			ply.AdvDupe2.Downloading = false
+			ply.AdvDupe2.DownloadStart = nil
+		end
+	end
+end)
 
 function AdvDupe2.LoadDupe(ply,success,dupe,info,moreinfo)
 	if(not IsValid(ply))then return end
@@ -115,29 +132,24 @@ function AdvDupe2.LoadDupe(ply,success,dupe,info,moreinfo)
 	AdvDupe2.ResetOffsets(ply, true)
 end
 
-local function AdvDupe2_ReceiveFile(len, ply)
-	if not IsValid(ply) then return end
-	if not ply.AdvDupe2 then ply.AdvDupe2 = {} end
+local function AdvDupe2_ReceiveUpload(ply, upload)
+	if(not IsValid(ply))then return end
+	if(not ply.AdvDupe2)then ply.AdvDupe2 = {} end
 
-	ply.AdvDupe2.Name = string.match(net.ReadString(), "([%w_ ]+)") or "Advanced Duplication"
-
-	local stream = net.ReadStream(ply, function(data)
-		if data then
-			AdvDupe2.LoadDupe(ply, AdvDupe2.Decode(data))
-		else
-			AdvDupe2.Notify(ply, "Duplicator Upload Failed!", NOTIFY_ERROR, 5)
-		end
-		ply.AdvDupe2.Uploading = false
-	end)
-
-	if ply.AdvDupe2.Uploading then
-		if stream then
-			stream:Remove()
-		end
+	if(ply.AdvDupe2.Uploading)then
 		AdvDupe2.Notify(ply, "Duplicator is Busy!", NOTIFY_ERROR, 5)
-	elseif stream then
-		ply.AdvDupe2.Uploading = true
-		AdvDupe2.InitProgressBar(ply, "Uploading: ")
+		return
 	end
+
+	ply.AdvDupe2.Uploading = true
+	ply.AdvDupe2.Name = string.match(upload[1], "([%w_ ]+)") or "Advanced Duplication"
+	AdvDupe2.InitProgressBar(ply, "Uploading: ")
+
+	AdvDupe2.LoadDupe(ply, AdvDupe2.Decode(upload[2]))
+
+	ply.AdvDupe2.Uploading = false
 end
-net.Receive("AdvDupe2_ReceiveFile", AdvDupe2_ReceiveFile)
+
+hook.Add("ExpressLoaded", "AdvDupe2_ExpressReceivers", function()
+	express.Receive("advdupe2_upload", AdvDupe2_ReceiveUpload)
+end)

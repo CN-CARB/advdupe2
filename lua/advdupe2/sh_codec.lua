@@ -10,7 +10,7 @@
 
 local REVISION = 5
 AdvDupe2.CodecRevision = REVISION
-AdvDupe2.MaxDupeSize = 32e6 -- 32 MB
+AdvDupe2.MaxDupeSize = 24 * 1024 * 1024 -- 24 MB (gm_express payload cap)
 
 include( "sh_codec_legacy.lua" )
 AddCSLuaFile( "sh_codec_legacy.lua" )
